@@ -143,23 +143,43 @@ export async function removeSource(): Promise<ActionResult> {
   return { ok: "The uploaded PDF was removed. The online form is not affected." };
 }
 
+/** The problem is the uploaded file. The admin can fix it by choosing a different or re-saved PDF. */
+const fileProblem = (code: string, msg: string): ActionResult => ({ error: `PDF FILE PROBLEM (${code}): ${msg}` });
+/** The problem is on our side (server, database, library). The reference id also appears in the server log. */
+function systemProblem(code: string, msg: string, e?: unknown): ActionResult {
+  const ref = uid().slice(0, 8);
+  console.error(`[uploadPdf] SYSTEM PROBLEM ${code} ref=${ref}`, e);
+  return { error: `SYSTEM PROBLEM, not your PDF (${code}, ref ${ref}): ${msg} Your file is probably fine. Try once more, and if it happens again send this message to the developer.` };
+}
+const isRedirect = (e: unknown) => typeof (e as { digest?: unknown })?.digest === "string" && String((e as { digest: string }).digest).startsWith("NEXT_REDIRECT");
+
 /**
  * Upload a PDF and turn it into an editable online form. The result is saved as a DRAFT for review,
  * unless "publish now" is ticked and the imported form is complete enough to go live.
  */
 export async function uploadPdf(_: ActionResult, fd: FormData): Promise<ActionResult> {
-  let me; try { me = await assertAdmin("admin"); } catch (e) { return { error: (e as Error).message }; }
-  if (!rateLimit(`pdf:${me.id}`, 20, 60 * 60_000).ok) return { error: "Too many uploads. Please wait a little and try again." };
+  try { return await uploadPdfInner(fd); }
+  catch (e) { if (isRedirect(e)) throw e; return systemProblem("SYS-UNEXPECTED", "Something unexpected went wrong while importing.", e); }
+}
+
+async function uploadPdfInner(fd: FormData): Promise<ActionResult> {
+  let me; try { me = await assertAdmin("admin"); } catch (e) { return { error: `PERMISSION PROBLEM (AUTH): ${(e as Error).message} Sign in again as an admin who can edit.` }; }
+  if (!rateLimit(`pdf:${me.id}`, 20, 60 * 60_000).ok) return fileProblem("LIMIT", "Too many uploads in the last hour (20 is the maximum). Wait a little and try again. This is a safety limit, not a fault.");
   const file = fd.get("pdf");
-  if (!(file instanceof File) || file.size === 0) return { error: "Choose a PDF file first." };
-  if (file.size > MAX_PDF_BYTES) return { error: `That file is ${(file.size / 1048576).toFixed(1)} MB. Please use a PDF under ${MAX_PDF_BYTES / 1048576} MB.` };
+  if (!(file instanceof File) || file.size === 0) return fileProblem("FILE-EMPTY", "No file was received, or the file is empty (0 KB). Choose the PDF again and make sure it opens on your computer first.");
+  if (file.size > MAX_PDF_BYTES) return fileProblem("FILE-TOO-BIG", `This file is ${(file.size / 1048576).toFixed(1)} MB. The limit is ${MAX_PDF_BYTES / 1048576} MB. Compress it or remove images, then upload again.`);
   let bytes: Uint8Array;
-  try { bytes = new Uint8Array(await file.arrayBuffer()); } catch { return { error: "The file could not be received. Check your connection and upload it again." }; }
-  if (!isPdf(bytes)) return { error: `“${file.name.slice(0, 60)}” is not a real PDF file (it may be a renamed Word, image or other file). Open it and use “Save as PDF” or “Print → Save as PDF”, then upload that file.` };
+  try { bytes = new Uint8Array(await file.arrayBuffer()); } catch (e) { return systemProblem("SYS-READ-UPLOAD", "The server could not read the uploaded file.", e); }
+  if (!isPdf(bytes)) return fileProblem("FILE-NOT-PDF", `“${file.name.slice(0, 60)}” is not a real PDF (it may be a renamed Word, image or other file). Open it and use “Save as PDF” or “Print → Save as PDF”, then upload that file.`);
   bytes = normalizePdf(bytes);
 
   let result;
-  try { result = await importPdf(bytes); } catch (e) { console.error("[uploadPdf] importPdf failed", e); return { error: "This PDF could not be opened. It may be damaged or password-protected. Re-save it as a new PDF (Print → Save as PDF) and try again." }; }
+  try { result = await importPdf(bytes); } catch (e) {
+    const m = String((e as Error)?.message ?? e);
+    if (/password|encrypt/i.test(m)) return fileProblem("FILE-LOCKED", "This PDF is password-protected. Remove the password and upload it again.");
+    if (/invalid pdf|bad xref|unexpected|malformed|missing|end of file|header/i.test(m)) return fileProblem("FILE-DAMAGED", "This PDF looks damaged or incomplete. Re-save it as a new PDF (Print → Save as PDF) and upload again.");
+    return systemProblem("SYS-PDF-READER", "The PDF reader failed on this file. It may be a rare PDF layout or a server fault.", e);
+  }
 
   const state = await getFormState();
   const fileName = file.name.replace(/[^\w.\- ]+/g, "_").slice(0, 120) || "form.pdf";
@@ -174,12 +194,11 @@ export async function uploadPdf(_: ActionResult, fd: FormData): Promise<ActionRe
     if (result.questions.length) await writeDraft(tx, result.title, result.intro, result.questions);
   });
   } catch (e) {
-    console.error("[uploadPdf] saving failed", e);
-    return { error: "The PDF was read, but saving it failed. Please try again in a moment. If it keeps happening, check the database connection." };
+    return systemProblem("SYS-DATABASE", "The PDF was read fine, but saving it to the database failed (database connection or storage).", e);
   }
   refresh();
 
-  if (!result.questions.length) return { error: result.warnings.at(-1) ?? "No questions were found in this PDF." };
+  if (!result.questions.length) return fileProblem("FILE-NO-QUESTIONS", `The PDF opened correctly, but no questions could be recognised. ${result.warnings.at(-1) ?? ""} The upload itself worked and the PDF was kept for reference.`);
   if (publishNow && problems.length === 0) {
     await db.transaction((tx) => publishDraft(tx, result.title, result.intro, result.questions, me.name));
     refresh();
