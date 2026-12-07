@@ -50,7 +50,7 @@ export async function POST(req: Request) {
     .map((m) => ({ role: m.role, content: sanitizeUntrusted(m.content, 600) })).filter((m) => m.content).slice(-8);
   const last = history[history.length - 1];
   if (!last || last.role !== "user") return NextResponse.json({ error: "Please type a message." }, { status: 400 });
-  if ((body.messages.at(-1) as Stored).content.length > 600) return NextResponse.json({ error: "Please keep your message under 600 characters." }, { status: 400 });
+  if (((body.messages.at(-1) as Stored | undefined)?.content ?? "").length > 600) return NextResponse.json({ error: "Please keep your message under 600 characters." }, { status: 400 });
 
   let reply: string, fallback = false;
   try {
@@ -61,7 +61,8 @@ export async function POST(req: Request) {
     if (leaksSecret(reply)) throw new AiUnavailable("blocked output");
     reply = reply.slice(0, 1500);
   } catch (e) {
-    if (!(e instanceof AiUnavailable)) console.error("[chat]", (e as Error).message);
+    // Always log why the AI could not answer, otherwise a broken key or a retired model fails silently behind the standard reply.
+    console.error("[chat] AI unavailable, using standard reply:", (e as Error).message);
     fallback = true; reply = faqFallback(last.content);
   }
 
