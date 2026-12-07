@@ -13,7 +13,7 @@ export default async function FeedbackPage() {
   const [live, news] = await Promise.all([getLiveForm().catch(() => null), getPublishedAnnouncements(2).catch(() => [])]);
   return (
     <SiteShell>
-      <PageHeader eyebrow="Feedback" title={live ? "Share your feedback" : "Feedback form coming soon"} intro={live ? "Tell us what is working and what could be better. Your answers go straight to The Stoplight Approach team." : "We are getting things ready. Please check back shortly."} />
+      <PageHeader illustration eyebrow="Feedback" title={live ? "Share your feedback" : "Feedback form coming soon"} intro={live ? "Tell us what is working and what could be better. Your answers go straight to The Stoplight Approach team." : "We are getting things ready. Please check back shortly."} />
       <section className="mx-auto max-w-3xl px-4 pb-28 pt-10 sm:px-6">
         <AnnouncementStrip items={news} />
         {live ? (
