@@ -6,7 +6,7 @@ export const metadata = { title: "Privacy" };
 export default function Privacy() {
   return (
     <SiteShell>
-      <PageHeader eyebrow="Privacy" title="Your feedback and your privacy" intro="How we use what you share in our feedback form." />
+      <PageHeader illustration eyebrow="Privacy" title="Your feedback and your privacy" intro="How we use what you share in our feedback form." />
       <section className="mx-auto max-w-3xl px-4 pb-24 pt-10 sm:px-6">
         <div className="card space-y-5 p-6 text-ink-soft sm:p-10">
           <p>The feedback form lets you tell The Stoplight Approach what is working and what could be better, so that we can improve our resources, training and communication.</p>
