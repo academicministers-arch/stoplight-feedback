@@ -14,10 +14,15 @@ export async function complete(messages: ChatMsg[], opts: { maxTokens?: number; 
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? 20_000);
   try {
+    const model = aiModel();
+    const body: Record<string, unknown> = { model, messages, max_tokens: opts.maxTokens ?? 400, temperature: opts.temperature ?? 0.2, stream: false };
+    // Reasoning models (openai/gpt-oss-*) spend part of the token budget on thinking. Keep that short and leave room
+    // for the visible answer, otherwise the reply can come back empty.
+    if (/^openai\/gpt-oss/i.test(model)) { body.reasoning_effort = "low"; body.max_tokens = (opts.maxTokens ?? 400) + 700; }
     const res = await fetch(`${BASE()}/chat/completions`, {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ model: aiModel(), messages, max_tokens: opts.maxTokens ?? 400, temperature: opts.temperature ?? 0.2, stream: false }),
+      body: JSON.stringify(body),
       signal: ctrl.signal,
     });
     if (!res.ok) throw new AiUnavailable(`AI service returned ${res.status}`);
