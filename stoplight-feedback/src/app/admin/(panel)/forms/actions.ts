@@ -7,7 +7,7 @@ import { formQuestions, formSources, formVersions, forms, type QuestionType } fr
 import { assertAdmin } from "@/lib/auth";
 import { validateDefinition } from "@/lib/forms/logic";
 import { FORM_KIND, getFormState } from "@/lib/forms/server";
-import { importPdf, isPdf, MAX_PDF_BYTES } from "@/lib/forms/pdf-import";
+import { importPdf, isPdf, MAX_PDF_BYTES, normalizePdf } from "@/lib/forms/pdf-import";
 import { QUESTION_TYPES, TOPICS, isRating, type QConfig, type QDef } from "@/lib/forms/types";
 import { rateLimit } from "@/lib/rate-limit";
 import { uid } from "@/lib/utils";
@@ -153,11 +153,13 @@ export async function uploadPdf(_: ActionResult, fd: FormData): Promise<ActionRe
   const file = fd.get("pdf");
   if (!(file instanceof File) || file.size === 0) return { error: "Choose a PDF file first." };
   if (file.size > MAX_PDF_BYTES) return { error: `That file is ${(file.size / 1048576).toFixed(1)} MB. Please use a PDF under ${MAX_PDF_BYTES / 1048576} MB.` };
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  if (!isPdf(bytes)) return { error: "That does not look like a PDF. Save the form as a PDF from Word or Google Docs and try again." };
+  let bytes: Uint8Array;
+  try { bytes = new Uint8Array(await file.arrayBuffer()); } catch { return { error: "The file could not be received. Check your connection and upload it again." }; }
+  if (!isPdf(bytes)) return { error: `“${file.name.slice(0, 60)}” is not a real PDF file (it may be a renamed Word, image or other file). Open it and use “Save as PDF” or “Print → Save as PDF”, then upload that file.` };
+  bytes = normalizePdf(bytes);
 
   let result;
-  try { result = await importPdf(bytes); } catch { return { error: "This PDF could not be opened. It may be damaged or password-protected." }; }
+  try { result = await importPdf(bytes); } catch (e) { console.error("[uploadPdf] importPdf failed", e); return { error: "This PDF could not be opened. It may be damaged or password-protected. Re-save it as a new PDF (Print → Save as PDF) and try again." }; }
 
   const state = await getFormState();
   const fileName = file.name.replace(/[^\w.\- ]+/g, "_").slice(0, 120) || "form.pdf";
@@ -165,11 +167,16 @@ export async function uploadPdf(_: ActionResult, fd: FormData): Promise<ActionRe
   const publishNow = fd.get("publishNow") === "on";
   const problems = validateDefinition(result.questions);
 
+  try {
   await db.transaction(async (tx) => {
     await tx.insert(formSources).values({ id: uid(), formId: state.form.id, fileName, sizeBytes: file.size, data: Buffer.from(bytes).toString("base64"), questionCount: result.questions.length, offerDownload: offer, uploadedBy: me.name })
       .onConflictDoUpdate({ target: formSources.formId, set: { fileName, sizeBytes: file.size, data: Buffer.from(bytes).toString("base64"), questionCount: result.questions.length, offerDownload: offer, uploadedBy: me.name, createdAt: new Date() } });
     if (result.questions.length) await writeDraft(tx, result.title, result.intro, result.questions);
   });
+  } catch (e) {
+    console.error("[uploadPdf] saving failed", e);
+    return { error: "The PDF was read, but saving it failed. Please try again in a moment. If it keeps happening, check the database connection." };
+  }
   refresh();
 
   if (!result.questions.length) return { error: result.warnings.at(-1) ?? "No questions were found in this PDF." };
