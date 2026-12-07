@@ -69,7 +69,7 @@ For local testing without Turso: `TURSO_DATABASE_URL=file:local.db` and `ALLOW_L
 - Colours (from the website): red `#F5003C`, orange `#FF8A00`, green `#00854F`, light grey background. Defined in `src/app/globals.css` and `src/lib/brand.ts`.
 - Font: Outfit (public site), Inter (admin).
 - **The official logo and the three pillar pictures are loaded from thestoplightapproach.org** (their Squarespace CDN). The addresses are in `src/lib/brand.ts`. If an image cannot load, a drawn stoplight mark is shown instead, so nothing looks broken.
-  For a more robust set-up, download the images, put them in `public/` and change the paths in `brand.ts`. Also replace `src/app/icon.svg` with the official favicon if you like.
+  For a more robust set-up, download the images, put them in `public/` and change the paths in `brand.ts`. The favicon is the stoplight drawing in `src/app/icon.png`, `src/app/apple-icon.png` and `src/app/favicon.ico`; the same drawing for the page heroes is `public/images/stoplight-icon.png`.
 
 ## Security notes
 Passwords are hashed (bcrypt), sessions are signed cookies re-checked against the database, all admin actions are role-checked,
