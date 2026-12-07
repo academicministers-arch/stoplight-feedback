@@ -1,0 +1,182 @@
+"use server";
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { eq, max } from "drizzle-orm";
+import { db } from "@/lib/db/client";
+import { formQuestions, formSources, formVersions, forms, type QuestionType } from "@/lib/db/schema";
+import { assertAdmin } from "@/lib/auth";
+import { validateDefinition } from "@/lib/forms/logic";
+import { FORM_KIND, getFormState } from "@/lib/forms/server";
+import { importPdf, isPdf, MAX_PDF_BYTES } from "@/lib/forms/pdf-import";
+import { QUESTION_TYPES, TOPICS, isRating, type QConfig, type QDef } from "@/lib/forms/types";
+import { rateLimit } from "@/lib/rate-limit";
+import { uid } from "@/lib/utils";
+import type { ActionResult } from "@/components/admin/ui";
+
+type Payload = { title?: string; intro?: string; questions?: unknown[] };
+const TYPES = QUESTION_TYPES.map((t) => t.value);
+const clip = (v: unknown, n: number) => (typeof v === "string" ? v.trim().slice(0, n) : "");
+
+/** Never trust the editor: rebuild every question from known fields only. */
+function clean(raw: unknown[]): QDef[] {
+  return raw.slice(0, 40).map((r) => {
+    const q = (r ?? {}) as Record<string, unknown>;
+    const type = TYPES.includes(q.type as QuestionType) ? (q.type as QuestionType) : "short_text";
+    const c = (q.config ?? {}) as Record<string, unknown>;
+    const config: QConfig = {};
+    if (type === "single_choice" || type === "multiple_choice") {
+      const seen = new Set<string>();
+      config.options = (Array.isArray(c.options) ? c.options : []).slice(0, 15).map((o: any) => {
+        let value = /^[A-Za-z0-9_-]{1,40}$/.test(String(o?.value)) ? String(o.value) : `o_${uid().slice(0, 8)}`;
+        if (seen.has(value)) value = `o_${uid().slice(0, 8)}`;
+        seen.add(value);
+        return { value, label: clip(o?.label, 100) };
+      });
+    }
+    if (type === "star_rating" && Array.isArray(c.scaleLabels) && c.scaleLabels.length === 5) config.scaleLabels = c.scaleLabels.map((x) => clip(x, 30));
+    if (type === "numeric_rating") {
+      config.min = Number(c.min ?? 1); config.max = Number(c.max ?? 10);
+      config.minLabel = clip(c.minLabel, 40) || undefined; config.maxLabel = clip(c.maxLabel, 40) || undefined;
+      const span = config.max - config.min + 1;
+      if (Array.isArray(c.scaleLabels) && c.scaleLabels.length === span && span >= 2 && span <= 10) config.scaleLabels = c.scaleLabels.map((x: unknown) => clip(x, 30));
+    }
+    if (c.newPage === true) { config.newPage = true; const sec = clip(c.section, 80); if (sec) config.section = sec; }
+    const key = /^[A-Za-z0-9_-]{1,40}$/.test(String(q.key)) ? String(q.key) : `q_${uid().slice(0, 8)}`;
+    const category = typeof q.category === "string" && (TOPICS as readonly string[]).includes(q.category) ? q.category : null;
+    return { key, type, label: clip(q.label, 300), description: clip(q.description, 300) || null, required: q.required === true, category, isOverall: q.isOverall === true && isRating(type), config };
+  });
+}
+
+function parse(fd: FormData): { title: string; intro: string; questions: QDef[]; error?: string } {
+  try {
+    const p = JSON.parse(String(fd.get("payload") ?? "{}")) as Payload;
+    const questions = clean(Array.isArray(p.questions) ? p.questions : []);
+    const problems = validateDefinition(questions);
+    return { title: clip(p.title, 120), intro: clip(p.intro, 400), questions, error: problems.length ? problems.join(" ") : undefined };
+  } catch { return { title: "", intro: "", questions: [], error: "The form could not be read. Reload the page and try again." }; }
+}
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+async function writeDraft(tx: Tx, title: string, intro: string, questions: QDef[]) {
+  const [form] = await tx.select().from(forms).where(eq(forms.kind, FORM_KIND));
+  if (!form) throw new Error("Form not found.");
+  let versionId = form.draftVersionId;
+  if (versionId) {
+    await tx.delete(formQuestions).where(eq(formQuestions.versionId, versionId));
+    await tx.update(formVersions).set({ title: title || null, intro }).where(eq(formVersions.id, versionId));
+  } else {
+    const [{ m }] = await tx.select({ m: max(formVersions.versionNumber) }).from(formVersions).where(eq(formVersions.formId, form.id));
+    versionId = uid();
+    await tx.insert(formVersions).values({ id: versionId, formId: form.id, versionNumber: (m ?? 0) + 1, status: "draft", title: title || null, intro });
+    await tx.update(forms).set({ draftVersionId: versionId }).where(eq(forms.id, form.id));
+  }
+  if (questions.length) await tx.insert(formQuestions).values(questions.map((q, i) => ({ id: uid(), versionId: versionId!, key: q.key, position: i, type: q.type, label: q.label, description: q.description ?? null, required: q.required, category: q.category ?? null, isOverall: q.isOverall, config: JSON.stringify(q.config) })));
+  return { form, versionId };
+}
+
+async function publishDraft(tx: Tx, title: string, intro: string, questions: QDef[], by: string) {
+  const { form, versionId } = await writeDraft(tx, title, intro, questions);
+  if (form.publishedVersionId) await tx.update(formVersions).set({ status: "archived" }).where(eq(formVersions.id, form.publishedVersionId));
+  await tx.update(formVersions).set({ status: "published", publishedAt: new Date(), publishedBy: by }).where(eq(formVersions.id, versionId));
+  await tx.update(forms).set({ publishedVersionId: versionId, draftVersionId: null, paused: false, ...(title ? { title } : {}), updatedAt: new Date() }).where(eq(forms.id, form.id));
+}
+
+const refresh = () => { for (const p of ["/admin/forms", "/admin/forms/edit", "/feedback", "/"]) revalidatePath(p); };
+
+export async function saveDraft(_: ActionResult, fd: FormData): Promise<ActionResult> {
+  try { await assertAdmin("admin"); } catch (e) { return { error: (e as Error).message }; }
+  await getFormState();
+  const p = parse(fd);
+  if (p.questions.length === 0 && p.error) return { error: p.error };
+  await db.transaction((tx) => writeDraft(tx, p.title, p.intro, p.questions));
+  refresh();
+  return { ok: "Draft saved. Visitors still see the published version until you publish." };
+}
+
+export async function publishForm(_: ActionResult, fd: FormData): Promise<ActionResult> {
+  let me; try { me = await assertAdmin("admin"); } catch (e) { return { error: (e as Error).message }; }
+  await getFormState();
+  const p = parse(fd);
+  if (p.error) return { error: p.error };
+  await db.transaction((tx) => publishDraft(tx, p.title, p.intro, p.questions, me.name));
+  refresh();
+  return { ok: "Published. The form is now live on the website. Earlier responses keep their original questions." };
+}
+
+export async function discardDraft(): Promise<ActionResult> {
+  try { await assertAdmin("admin"); } catch (e) { return { error: (e as Error).message }; }
+  const [form] = await db.select().from(forms).where(eq(forms.kind, FORM_KIND));
+  if (form?.draftVersionId) {
+    await db.delete(formVersions).where(eq(formVersions.id, form.draftVersionId));
+    await db.update(forms).set({ draftVersionId: null }).where(eq(forms.id, form.id));
+  }
+  refresh();
+  return { ok: "Draft discarded." };
+}
+
+/** Take the published form offline (the website shows "coming soon") or put it back online. */
+export async function setFormOnline(_: ActionResult, fd: FormData): Promise<ActionResult> {
+  try { await assertAdmin("admin"); } catch (e) { return { error: (e as Error).message }; }
+  const online = fd.get("online") === "1";
+  const [form] = await db.select().from(forms).where(eq(forms.kind, FORM_KIND));
+  if (!form?.publishedVersionId) return { error: "There is no published form yet." };
+  await db.update(forms).set({ paused: !online, updatedAt: new Date() }).where(eq(forms.id, form.id));
+  refresh();
+  return { ok: online ? "The form is back online." : "The form is offline. Visitors see “coming soon”." };
+}
+
+export async function setOfferDownload(_: ActionResult, fd: FormData): Promise<ActionResult> {
+  try { await assertAdmin("admin"); } catch (e) { return { error: (e as Error).message }; }
+  const [form] = await db.select().from(forms).where(eq(forms.kind, FORM_KIND));
+  if (!form) return { error: "Form not found." };
+  await db.update(formSources).set({ offerDownload: fd.get("offer") === "1" }).where(eq(formSources.formId, form.id));
+  refresh();
+  return { ok: fd.get("offer") === "1" ? "The printable PDF is now offered on the feedback page." : "The printable PDF is no longer shown to visitors." };
+}
+
+export async function removeSource(): Promise<ActionResult> {
+  try { await assertAdmin("admin"); } catch (e) { return { error: (e as Error).message }; }
+  const [form] = await db.select().from(forms).where(eq(forms.kind, FORM_KIND));
+  if (form) await db.delete(formSources).where(eq(formSources.formId, form.id));
+  refresh();
+  return { ok: "The uploaded PDF was removed. The online form is not affected." };
+}
+
+/**
+ * Upload a PDF and turn it into an editable online form. The result is saved as a DRAFT for review,
+ * unless "publish now" is ticked and the imported form is complete enough to go live.
+ */
+export async function uploadPdf(_: ActionResult, fd: FormData): Promise<ActionResult> {
+  let me; try { me = await assertAdmin("admin"); } catch (e) { return { error: (e as Error).message }; }
+  if (!rateLimit(`pdf:${me.id}`, 20, 60 * 60_000).ok) return { error: "Too many uploads. Please wait a little and try again." };
+  const file = fd.get("pdf");
+  if (!(file instanceof File) || file.size === 0) return { error: "Choose a PDF file first." };
+  if (file.size > MAX_PDF_BYTES) return { error: `That file is ${(file.size / 1048576).toFixed(1)} MB. Please use a PDF under ${MAX_PDF_BYTES / 1048576} MB.` };
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (!isPdf(bytes)) return { error: "That does not look like a PDF. Save the form as a PDF from Word or Google Docs and try again." };
+
+  let result;
+  try { result = await importPdf(bytes); } catch { return { error: "This PDF could not be opened. It may be damaged or password-protected." }; }
+
+  const state = await getFormState();
+  const fileName = file.name.replace(/[^\w.\- ]+/g, "_").slice(0, 120) || "form.pdf";
+  const offer = fd.get("offer") === "on";
+  const publishNow = fd.get("publishNow") === "on";
+  const problems = validateDefinition(result.questions);
+
+  await db.transaction(async (tx) => {
+    await tx.insert(formSources).values({ id: uid(), formId: state.form.id, fileName, sizeBytes: file.size, data: Buffer.from(bytes).toString("base64"), questionCount: result.questions.length, offerDownload: offer, uploadedBy: me.name })
+      .onConflictDoUpdate({ target: formSources.formId, set: { fileName, sizeBytes: file.size, data: Buffer.from(bytes).toString("base64"), questionCount: result.questions.length, offerDownload: offer, uploadedBy: me.name, createdAt: new Date() } });
+    if (result.questions.length) await writeDraft(tx, result.title, result.intro, result.questions);
+  });
+  refresh();
+
+  if (!result.questions.length) return { error: result.warnings.at(-1) ?? "No questions were found in this PDF." };
+  if (publishNow && problems.length === 0) {
+    await db.transaction((tx) => publishDraft(tx, result.title, result.intro, result.questions, me.name));
+    refresh();
+    redirect(`/admin/forms?published=${result.questions.length}`);
+  }
+  redirect(`/admin/forms/edit?imported=${result.questions.length}&method=${result.method}${publishNow ? "&needsfix=1" : ""}`);
+}

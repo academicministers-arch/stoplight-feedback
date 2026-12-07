@@ -1,0 +1,164 @@
+@import "@fontsource-variable/outfit";
+@import "@fontsource-variable/inter";
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Colour tokens, taken from the Stoplight Approach website.
+   forest = green (go)   clay = orange (slow down)   stop = red (stop)   sand = light greys.
+   The admin area (.admin-ui) reuses them and adds a dark mode. */
+:root {
+  --forest-50: 235 248 241;
+  --forest-100: 208 238 222;
+  --forest-200: 163 221 193;
+  --forest-300: 109 200 156;
+  --forest-400: 48 170 114;
+  --forest-500: 0 150 90;
+  --forest-600: 0 133 79;
+  --forest-700: 0 110 66;
+  --forest-800: 0 88 53;
+  --forest-900: 0 62 38;
+  --clay-50: 255 245 230;
+  --clay-100: 255 232 199;
+  --clay-200: 255 211 148;
+  --clay-300: 255 186 92;
+  --clay-400: 255 160 38;
+  --clay-500: 255 138 0;
+  --clay-600: 224 118 0;
+  --clay-700: 168 87 0;
+  --clay-800: 133 69 0;
+  --clay-900: 92 48 0;
+  --stop-50: 255 236 241;
+  --stop-100: 255 214 225;
+  --stop-200: 255 173 195;
+  --stop-300: 255 112 150;
+  --stop-400: 255 51 104;
+  --stop-500: 245 0 60;
+  --stop-600: 214 0 52;
+  --stop-700: 170 0 42;
+  --stop-800: 128 0 32;
+  --stop-900: 90 0 22;
+  --sand-50: 245 245 245;
+  --sand-100: 237 237 237;
+  --sand-200: 224 224 224;
+  --sand-300: 200 200 200;
+  --ink: 63 63 63;
+  --ink-soft: 88 88 88;
+  --ink-mute: 108 108 108;
+}
+
+@layer base {
+  html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+  body { @apply bg-sand-50 font-sans text-ink antialiased; }
+  h1, h2, h3, h4 { @apply font-sans font-semibold tracking-tight; }
+  .nav-link { @apply text-sm font-medium; }
+  :focus-visible { @apply outline-2 outline-offset-2 outline-forest-600; }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+  }
+}
+
+@layer components {
+  .btn { @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-5 py-2.5 text-sm font-semibold transition focus-visible:outline disabled:cursor-not-allowed disabled:opacity-60; }
+  .btn-primary { @apply btn bg-forest-600 text-white shadow-soft hover:bg-forest-700; }
+  .btn-clay { @apply btn bg-clay-500 text-forest-900 shadow-soft hover:bg-clay-400; }
+  .btn-outline { @apply btn border border-forest-700/30 bg-white text-forest-800 hover:bg-forest-50; }
+  .btn-danger { @apply btn bg-stop-600 text-white hover:bg-stop-700; }
+  .btn-sm { @apply min-h-9 rounded-md px-3 py-1.5 text-xs; }
+  .card { @apply rounded-2xl border border-sand-200 bg-white shadow-soft; }
+  .eyebrow { @apply text-xs font-semibold uppercase tracking-[.16em] text-forest-600; }
+  .field { @apply block w-full rounded-lg border border-sand-300 bg-white px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-mute/70 focus:border-forest-600 focus:outline-none focus:ring-2 focus:ring-forest-600/20; }
+  .label { @apply mb-1.5 block text-sm font-medium text-ink; }
+  .hint { @apply mt-1 text-xs text-ink-mute; }
+  .err { @apply mt-1.5 text-xs font-medium text-stop-700; }
+  /* the three stoplight dots used as a decorative divider */
+  .lights { @apply inline-flex items-center gap-1.5; }
+  .lights i { @apply block h-2.5 w-2.5 rounded-full; }
+}
+
+/* =====================================================================================
+   Admin dashboard: light grey theme with green accents and a dark mode. Everything is scoped to
+   .admin-ui, so the public website keeps its own look.
+   ===================================================================================== */
+.admin-ui {
+  --sand-50: 247 248 247;
+  --sand-100: 240 242 241;
+  --sand-200: 230 233 231;
+  --sand-300: 211 216 213;
+  --ink: 33 40 36;
+  --ink-soft: 78 88 82;
+  --ink-mute: 112 122 116;
+  --card: 255 255 255;
+  --primary: 0 133 79;
+  --primary-dark: 0 110 66;
+  --c-green: #00854f; --c-lime: #5cc18e; --c-orange: #ff8a00; --c-amber: #f7c948; --c-red: #f5003c;
+  --c-grid: #e6e9e7; --c-text: #707a74; --c-tip: #ffffff;
+  color: rgb(var(--ink));
+  font-family: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+}
+html.adm-dark .admin-ui {
+  color-scheme: dark;
+  --forest-50: 22 52 40;
+  --forest-100: 28 66 51;
+  --forest-200: 36 88 67;
+  --forest-300: 52 128 95;
+  --forest-400: 70 165 120;
+  --forest-500: 84 184 136;
+  --forest-600: 70 178 125;
+  --forest-700: 60 168 115;
+  --forest-800: 160 222 190;
+  --forest-900: 226 245 235;
+  --clay-50: 60 40 14;
+  --clay-100: 80 52 16;
+  --clay-200: 108 70 18;
+  --clay-300: 255 170 60;
+  --clay-400: 255 160 38;
+  --clay-500: 255 150 20;
+  --clay-600: 255 170 60;
+  --clay-700: 255 186 92;
+  --clay-800: 255 211 148;
+  --clay-900: 255 232 199;
+  --stop-50: 66 20 30;
+  --stop-100: 90 26 40;
+  --stop-700: 255 140 165;
+  --stop-800: 255 173 195;
+  --sand-50: 24 29 27;
+  --sand-100: 34 41 38;
+  --sand-200: 40 48 45;
+  --sand-300: 56 66 62;
+  --ink: 230 236 233;
+  --ink-soft: 180 190 185;
+  --ink-mute: 140 151 145;
+  --card: 30 36 33;
+  --primary: 52 168 112;
+  --primary-dark: 0 133 79;
+  --c-grid: #28302d; --c-text: #8c9791; --c-tip: #1e2421;
+}
+.admin-ui .font-display, .admin-ui :is(h1, h2, h3, h4) { font-family: "Inter Variable", ui-sans-serif, system-ui, sans-serif; }
+.admin-ui :is(h1, h2, h3, h4) { font-weight: 700; letter-spacing: -.01em; }
+.admin-ui h1 { font-size: 1.5rem; line-height: 1.2; color: rgb(var(--forest-900)); }
+.admin-ui .bg-white { background-color: rgb(var(--card)); }
+.admin-ui .card, .admin-ui .admin-dialog {
+  border-radius: .75rem; border-color: rgb(var(--sand-200)); background: rgb(var(--card));
+  box-shadow: 0 1px 2px rgba(16, 24, 20, .04), 0 1px 3px rgba(16, 24, 20, .04);
+}
+html.adm-dark .admin-ui .card, html.adm-dark .admin-ui .admin-dialog { box-shadow: 0 1px 2px rgba(0, 0, 0, .25); }
+.admin-ui .btn { border-radius: .5rem; text-transform: none; letter-spacing: 0; font-size: 13px; font-weight: 600; min-height: 2.5rem; box-shadow: none; }
+.admin-ui .btn-sm { border-radius: .5rem; font-size: 12px; min-height: 2.25rem; padding-inline: .85rem; }
+.admin-ui .btn-primary { background: rgb(var(--primary)); color: #fff; }
+.admin-ui .btn-primary:hover { background: rgb(var(--primary-dark)); }
+.admin-ui .btn-outline { background: rgb(var(--card)); border-color: rgb(var(--sand-300)); color: rgb(var(--ink)); }
+.admin-ui .btn-outline:hover { background: rgb(var(--sand-100)); }
+.admin-ui .bg-forest-600, .admin-ui .bg-forest-700 { background-color: #00854f; }
+.admin-ui .bg-forest-800 { background-color: #006e42; }
+.admin-ui .bg-forest-900 { background-color: #0d3b29; }
+html.adm-dark .admin-ui .bg-forest-900 { background-color: #1d4d3a; }
+.admin-ui .field, .admin-ui input.field, .admin-ui select.field, .admin-ui textarea.field {
+  border-radius: .5rem; background-color: rgb(var(--card)); border-color: rgb(var(--sand-300)); color: rgb(var(--ink));
+}
+.admin-ui .field:focus { border-color: rgb(var(--primary)); box-shadow: 0 0 0 3px rgb(var(--primary) / .2); }
+.admin-ui :focus-visible { outline-color: rgb(var(--primary)); }
+.admin-ui .eyebrow { letter-spacing: .14em; color: rgb(var(--forest-700)); }
+.admin-ui table thead { background-color: rgb(var(--sand-100)); }
+.admin-ui ::selection { background: rgb(var(--primary) / .25); }
