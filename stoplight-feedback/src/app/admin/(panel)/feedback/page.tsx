@@ -49,9 +49,9 @@ export default async function FeedbackList({ searchParams }: { searchParams: SP 
       ) : (
         <div className="card overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[44rem] text-left text-sm">
+            <table className="w-full min-w-[48rem] text-left text-sm">
               <caption className="sr-only">Feedback responses</caption>
-              <thead className="bg-sand-100 text-xs uppercase tracking-wide text-ink-mute"><tr><th className="px-4 py-3 font-semibold">Reference</th><th className="px-4 py-3 font-semibold">Submitted</th><th className="px-4 py-3 font-semibold">From</th><th className="px-4 py-3 font-semibold">Rating</th><th className="px-4 py-3 font-semibold">Status</th></tr></thead>
+              <thead className="bg-sand-100 text-xs uppercase tracking-wide text-ink-mute"><tr><th className="px-4 py-3 font-semibold">Reference</th><th className="px-4 py-3 font-semibold">Submitted</th><th className="px-4 py-3 font-semibold">From</th><th className="px-4 py-3 font-semibold">Rating</th><th className="px-4 py-3 font-semibold">Status</th><th className="px-4 py-3 font-semibold"><span className="sr-only">Download</span>PDF</th></tr></thead>
               <tbody className="divide-y divide-sand-200">
                 {rows.map((r) => (
                   <tr key={r.id} className="hover:bg-sand-50">
@@ -63,6 +63,7 @@ export default async function FeedbackList({ searchParams }: { searchParams: SP 
                       {r.reviewStatus === "unreviewed" ? <Chip tone="clay">Unreviewed</Chip> : <Chip>Reviewed</Chip>}
                       {r.resolution === "open" && <Chip tone="clay">Follow-up open</Chip>}{r.resolution === "resolved" && <Chip tone="forest">Resolved</Chip>}
                     </div></td>
+                    <td className="px-4 py-3"><a href={`/api/admin/feedback/${r.id}/pdf`} className="inline-flex items-center gap-1 text-xs font-semibold text-forest-700 hover:underline" aria-label={`Download PDF for ${r.ref}`}><Download className="h-3.5 w-3.5" aria-hidden /> PDF</a></td>
                   </tr>
                 ))}
               </tbody>
