@@ -20,8 +20,26 @@ const humanize = (n: string) => {
 /** Acrobat's default names ("Text1", "Check Box 3") say nothing about the question. */
 const GENERIC = /^(text|check ?box|radio ?button|radio|field|button|drop ?down|combo ?box|list ?box|textfield|form ?field)[\s_.\-]*\d*$/i;
 
+/**
+ * The PDF spec allows junk (a BOM, blank lines, a download header) before "%PDF-" as long as it
+ * appears within the first 1024 bytes, so look for the marker there instead of at byte 0.
+ */
+export function pdfStart(buf: Uint8Array): number {
+  const limit = Math.min(buf.length - 4, 1024);
+  for (let i = 0; i < limit; i++) {
+    if (buf[i] === 0x25 && buf[i + 1] === 0x50 && buf[i + 2] === 0x44 && buf[i + 3] === 0x46 && buf[i + 4] === 0x2d) return i;
+  }
+  return -1;
+}
+
 export function isPdf(buf: Uint8Array) {
-  return buf.length > 8 && String.fromCharCode(...buf.subarray(0, 5)) === "%PDF-";
+  return buf.length > 8 && pdfStart(buf) >= 0;
+}
+
+/** Drop any bytes before "%PDF-" so the PDF libraries (and the stored copy) start at the header. */
+export function normalizePdf(buf: Uint8Array): Uint8Array {
+  const i = pdfStart(buf);
+  return i > 0 ? buf.subarray(i) : buf;
 }
 
 /** Plain text of the PDF, one line per visual line. */
