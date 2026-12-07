@@ -42,12 +42,13 @@ export function SupportWidget() {
     const next: Msg[] = [...msgs, { role: "user", content: t }];
     setMsgs(next); setText(""); setBusy(true); setError(null);
     try {
-      const res = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sessionId: sid.current, messages: next }) });
+      const res = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sessionId: sid.current || sessionId(), messages: next }), signal: AbortSignal.timeout(40_000) });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Something went wrong.");
       setMsgs([...next, { role: "assistant", content: data.reply }]);
     } catch (err) {
-      setError((err as Error).message === "Failed to fetch" ? "We could not connect. Please check your internet and try again." : (err as Error).message);
+      const m = (err as Error).message, n = (err as Error).name;
+      setError(m === "Failed to fetch" ? "We could not connect. Please check your internet and try again." : n === "TimeoutError" || n === "AbortError" ? "The assistant took too long to reply. Please try again, or email the team." : m);
     } finally { setBusy(false); }
   }
 
