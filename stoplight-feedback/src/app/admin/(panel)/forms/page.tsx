@@ -4,7 +4,8 @@ import { requireAdmin } from "@/lib/auth";
 import { getFormState } from "@/lib/forms/server";
 import { fmtDate } from "@/lib/utils";
 import { ActionForm, ConfirmAction, SubmitButton } from "@/components/admin/ui";
-import { removeSource, setFormOnline, setOfferDownload, uploadPdf } from "./actions";
+import { removeSource, setFormOnline, setOfferDownload } from "./actions";
+import { UploadPdfForm } from "./UploadPdfForm";
 
 export const metadata = { title: "Feedback form" };
 type SP = Promise<Record<string, string | string[] | undefined>>;
@@ -57,13 +58,7 @@ export default async function FormsIndex({ searchParams }: { searchParams: SP })
           <article className="card p-5">
             <div className="flex items-center gap-3"><span className="grid h-10 w-10 place-items-center rounded-xl bg-forest-50 text-forest-700"><FileUp className="h-5 w-5" aria-hidden /></span><h2 className="text-lg">Upload a PDF</h2></div>
             <p className="mt-3 text-sm text-ink-soft">Upload your paper feedback form. We read the questions, tick boxes, rating scales and blanks and turn them into an online form you can edit before it goes live. Fillable PDFs work too.</p>
-            <ActionForm action={uploadPdf} className="mt-4 space-y-3" encType="multipart/form-data">
-              <div><label htmlFor="pdf" className="label">PDF file <span className="font-normal text-ink-mute">(up to 5 MB)</span></label><input id="pdf" name="pdf" type="file" accept="application/pdf,.pdf" required className="field file:mr-3 file:rounded-md file:border-0 file:bg-forest-600 file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-white" /></div>
-              <label className="flex items-start gap-2 text-sm"><input type="checkbox" name="offer" className="mt-0.5 h-4 w-4 accent-forest-700" /><span>Also offer the original PDF as a printable download on the feedback page</span></label>
-              <label className="flex items-start gap-2 text-sm"><input type="checkbox" name="publishNow" className="mt-0.5 h-4 w-4 accent-forest-700" /><span>Publish straight away <span className="text-ink-mute">(otherwise it is saved as a draft for you to check first, which we recommend)</span></span></label>
-              {s.draft && <p className="rounded-lg bg-clay-50 px-3 py-2 text-xs text-clay-900">You have an unpublished draft. Importing replaces it. The live form is not affected.</p>}
-              <SubmitButton className="btn-primary" pendingText="Reading the PDF…"><FileUp className="h-4 w-4" aria-hidden /> Import PDF</SubmitButton>
-            </ActionForm>
+            <UploadPdfForm hasDraft={!!s.draft} />
             <details className="mt-4 text-sm"><summary className="cursor-pointer font-medium text-forest-700">Tips for the best result</summary>
               <ul className="mt-2 list-disc space-y-1 pl-5 text-ink-soft">
                 <li>Save the PDF from Word or Google Docs rather than scanning paper. Scanned images contain no text to read.</li>
