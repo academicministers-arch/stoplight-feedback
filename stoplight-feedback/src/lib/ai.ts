@@ -1,7 +1,7 @@
 import "server-only";
 
 export const aiConfigured = () => !!process.env.GROQ_API_KEY;
-export const aiModel = () => process.env.GROQ_MODEL || "llama-3.3-70b-versatile";
+export const aiModel = () => process.env.GROQ_MODEL || "openai/gpt-oss-120b";
 const BASE = () => (process.env.GROQ_API_BASE || "https://api.groq.com/openai/v1").replace(/\/$/, "");
 
 export type ChatMsg = { role: "system" | "user" | "assistant"; content: string };
@@ -25,7 +25,12 @@ export async function complete(messages: ChatMsg[], opts: { maxTokens?: number; 
       body: JSON.stringify(body),
       signal: ctrl.signal,
     });
-    if (!res.ok) throw new AiUnavailable(`AI service returned ${res.status}`);
+    if (!res.ok) {
+      // Include Groq's own explanation (e.g. "model has been decommissioned", "invalid API key") so it shows in the server logs.
+      let why = "";
+      try { const j = (await res.json()) as { error?: { message?: string } }; why = j?.error?.message ? `: ${String(j.error.message).slice(0, 200)}` : ""; } catch { /* ignore */ }
+      throw new AiUnavailable(`AI service returned ${res.status} for model "${model}"${why}`);
+    }
     const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
     const text = data.choices?.[0]?.message?.content?.trim();
     if (!text) throw new AiUnavailable("Empty AI response");
