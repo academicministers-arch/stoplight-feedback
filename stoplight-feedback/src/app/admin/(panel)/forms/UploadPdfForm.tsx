@@ -7,9 +7,25 @@ import { uploadPdf } from "./actions";
 const MAX_MB = 5;
 const isRedirect = (e: unknown) => String((e as { digest?: unknown })?.digest ?? "").startsWith("NEXT_REDIRECT");
 
+/** Ask a tiny endpoint for its HTTP status. Returns null if there was no answer at all (asleep, offline, timed out). */
+async function probe(path: string, timeoutMs: number): Promise<number | null> {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), timeoutMs);
+  try {
+    const r = await fetch(path, { cache: "no-store", credentials: "same-origin", signal: ctl.signal });
+    return r.status;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
- * Wraps the server action so that a failure BEFORE the app answers (hosting firewall 403, proxy,
- * sleeping free server, lost connection) is reported as a system problem instead of a blank error page.
+ * Wraps the server action so that a failure BEFORE the app answers is reported with its most likely
+ * real cause instead of one catch-all message. After a failure it checks /api/admin/session to tell apart:
+ * an expired sign-in (401), a sleeping or restarting server (no answer / 5xx), a host firewall block (403),
+ * and a server that is awake but dropped this particular upload.
  */
 async function run(prev: ActionResult, fd: FormData): Promise<ActionResult> {
   try {
@@ -19,11 +35,28 @@ async function run(prev: ActionResult, fd: FormData): Promise<ActionResult> {
     console.error("[upload] request failed before the app answered", e);
     const offline = typeof navigator !== "undefined" && navigator.onLine === false;
     if (offline) return { error: "CONNECTION PROBLEM (NET-OFFLINE): Your device is offline, so nothing was sent. Reconnect and try again. Your PDF is not the problem." };
+
+    const msg = String((e as Error)?.message ?? e);
+    if (/server action/i.test(msg) && /(find|not found|unknown|invalid)/i.test(msg)) {
+      return { error: "PAGE OUT OF DATE (STALE-PAGE): the website was updated while this page was open. Reload the page (Ctrl+Shift+R) and upload again. Your PDF is not the problem." };
+    }
+
+    const status = await probe("/api/admin/session", 8000);
+    if (status === 401) {
+      return { error: "SESSION EXPIRED (SESSION-EXPIRED): you were signed out, so the upload was refused. Sign in again, then upload the PDF again. Your PDF is not the problem." };
+    }
+    if (status === 403) {
+      return { error: "SYSTEM PROBLEM, not your PDF (HOST-BLOCKED): the website's host or firewall refused the request with a 403 before it reached the app. Check the Render “Logs” tab: if nothing appears for this upload, the block is at the host. Meanwhile you can build the form with “Start from scratch”." };
+    }
+    if (status === null || status >= 500) {
+      return { error: "SERVER NOT READY (SERVER-WAKING): the website did not answer. A free Render server sleeps when idle and takes about a minute to wake. Wait a minute, reload the page, and upload again. Your PDF is not the problem." };
+    }
     return {
       error:
-        "SYSTEM PROBLEM, not your PDF (HOST-BLOCKED): the website's host did not give a normal answer, so the upload never reached the app (the browser console usually shows “403” here). " +
-        "Try once: wait a minute (a free Render server may be waking up), reload the page, and upload again. If it repeats, check the Render “Logs” tab for this upload: " +
-        "if no request appears there, the host or its firewall blocked it, and the app code is not at fault.",
+        "UPLOAD DROPPED (UPLOAD-DROPPED): the website is awake and you are signed in, but this upload did not get through. " +
+        "Most often the server restarted while reading the file (free servers have little memory) or the host blocked the file body. " +
+        "Try a smaller or simpler PDF (Print → Save as PDF), and check the Render “Logs” tab for a restart or out-of-memory line at this time. " +
+        "Meanwhile you can build the form with “Start from scratch”.",
     };
   }
 }
