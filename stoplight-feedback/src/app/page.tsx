@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { ArrowRight, ClipboardList, HeartHandshake, SearchCheck } from "lucide-react";
 import { SiteShell } from "@/components/site/SiteShell";
-import { StoplightMark } from "@/components/site/Logo";
+import { Logo } from "@/components/site/Logo";
+import { HeroSlideshow } from "@/components/site/HeroSlideshow";
 import { AnnouncementCards } from "@/components/site/Announcements";
 import { Pillars } from "@/components/site/Pillars";
 import { getPublishedAnnouncements } from "@/lib/content";
@@ -20,7 +21,7 @@ export default async function Home() {
   const [live, news] = await Promise.all([getLiveForm().catch(() => null), getPublishedAnnouncements(6).catch(() => [])]);
   return (
     <SiteShell>
-      <section className="mx-auto grid max-w-7xl items-center gap-10 px-4 py-14 sm:px-6 sm:py-20 lg:grid-cols-[1.25fr_1fr]">
+      <section className="mx-auto grid max-w-7xl items-center gap-12 px-4 py-12 sm:px-6 sm:py-16 lg:grid-cols-[1fr_1.05fr] lg:gap-14">
         <div>
           <p className="eyebrow">Feedback</p>
           <h1 className="mt-3 text-4xl leading-[1.1] text-ink sm:text-6xl">Your voice helps build <span className="text-forest-600">a kinder world</span></h1>
@@ -37,10 +38,16 @@ export default async function Home() {
             <a href="#announcements" className="btn-outline rounded-full px-6">Announcements</a>
           </div>
         </div>
-        <div className="mx-auto flex items-center justify-center" aria-hidden>
-          <div className="relative grid h-72 w-72 place-items-center rounded-[2.5rem] bg-white shadow-soft ring-1 ring-sand-200 sm:h-80 sm:w-80">
-            <StoplightMark className="h-56 w-auto sm:h-64" lit={live ? "green" : "orange"} />
-            <span className="absolute -bottom-4 rounded-full bg-forest-600 px-4 py-1.5 text-xs font-semibold uppercase tracking-[.14em] text-white shadow-soft">{live ? "Go: we are listening" : "Slow down: almost ready"}</span>
+        <div className="relative mx-auto w-full max-w-xl pt-7 lg:max-w-none">
+          <HeroSlideshow />
+          {/* Status card with the official logo */}
+          <div className="absolute left-4 top-0 z-10 flex items-center gap-3 rounded-2xl bg-white py-2.5 pl-3 pr-5 shadow-soft ring-1 ring-sand-200 sm:left-6">
+            <Logo className="h-11 w-auto max-w-[9rem]" />
+            <span aria-hidden className="h-9 w-px bg-sand-200" />
+            <p className="flex items-center gap-2 text-sm font-semibold leading-tight text-ink" role="status">
+              <span aria-hidden className={`h-3 w-3 shrink-0 rounded-full ${live ? "bg-forest-600" : "bg-clay-500"}`} />
+              {live ? "Go: we are listening" : "Slow down: almost ready"}
+            </p>
           </div>
         </div>
       </section>
