@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { CONTACT } from "@/lib/contact";
+import { MailIcon } from "./BrandIcons";
 
 type Msg = { role: "user" | "assistant"; content: string };
 const GREETING = "Hello! Welcome to The Stoplight Approach feedback site. Ask me anything about sharing your feedback or about our work.";
@@ -79,7 +80,7 @@ export function SupportWidget() {
       </div>
 
       <div className="border-t border-sand-200 bg-white p-3">
-        <a href={`mailto:${CONTACT.email}`} className="mb-2 flex min-h-10 items-center justify-center rounded-xl bg-clay-500 px-2 text-xs font-semibold text-forest-900 hover:bg-clay-400">Email the team</a>
+        <a href={`mailto:${CONTACT.email}`} className="mb-2 flex min-h-10 items-center justify-center gap-2 rounded-xl bg-clay-500 px-2 text-xs font-semibold text-forest-900 hover:bg-clay-400"><span className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-white shadow-sm"><MailIcon className="h-4 w-4" aria-hidden /></span>Email the team</a>
         <form onSubmit={send} className="flex gap-2">
           <label htmlFor="chat-input" className="sr-only">Your message</label>
           <input id="chat-input" ref={input} value={text} onChange={(e) => setText(e.target.value)} maxLength={600} placeholder="Type your question…" autoComplete="off" className="field !py-2" />
