@@ -13,7 +13,7 @@ export function useImgFailed() {
   return { failed, ref, onError: () => setFailed(true) };
 }
 
-/** The stoplight mark: three lights in a dark housing. Used as favicon art, a fallback logo and a decorative graphic. */
+/** The stoplight mark: three lights in a dark housing. Used as a fallback logo and a decorative graphic. */
 export function StoplightMark({ className = "h-10 w-auto", lit }: { className?: string; lit?: "red" | "orange" | "green" }) {
   const dim = (c: string, on: boolean) => ({ fill: c, opacity: lit && !on ? 0.28 : 1 });
   return (
@@ -23,6 +23,14 @@ export function StoplightMark({ className = "h-10 w-auto", lit }: { className?: 
       <circle cx="24" cy="56" r="13" {...dim(BRAND.colors.orange, lit === "orange")} />
       <circle cx="24" cy="86" r="13" {...dim(BRAND.colors.green, lit === "green")} />
     </svg>
+  );
+}
+
+/** The hand-drawn stoplight illustration (public/images/stoplight-icon.png). Used in page heroes and as the contact page icon. */
+export function StoplightIllustration({ className = "h-44 w-auto" }: { className?: string }) {
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src="/images/stoplight-icon.png" alt="" aria-hidden width={555} height={1173} className={`${className} object-contain`} decoding="async" />
   );
 }
 
