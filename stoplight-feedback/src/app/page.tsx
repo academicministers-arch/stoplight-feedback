@@ -6,7 +6,7 @@ import { HeroSlideshow } from "@/components/site/HeroSlideshow";
 import { AnnouncementCards } from "@/components/site/Announcements";
 import { Pillars } from "@/components/site/Pillars";
 import { getPublishedAnnouncements } from "@/lib/content";
-import { getLiveForm } from "@/lib/forms/server";
+import { listLiveForms } from "@/lib/forms/server";
 import { BRAND } from "@/lib/brand";
 
 export const dynamic = "force-dynamic";
@@ -18,7 +18,8 @@ const steps = [
 ];
 
 export default async function Home() {
-  const [live, news] = await Promise.all([getLiveForm().catch(() => null), getPublishedAnnouncements(6).catch(() => [])]);
+  const [open, news] = await Promise.all([listLiveForms().catch(() => []), getPublishedAnnouncements(6).catch(() => [])]);
+  const live = open.length > 0;
   return (
     <SiteShell>
       <section className="mx-auto grid max-w-7xl items-center gap-12 px-4 py-12 sm:px-6 sm:py-16 lg:grid-cols-[1fr_1.05fr] lg:gap-14">
