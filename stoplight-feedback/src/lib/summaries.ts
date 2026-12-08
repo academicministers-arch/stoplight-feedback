@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { db } from "@/lib/db/client";
-import { aiSummaries, feedback, feedbackAnswers, feedbackTags } from "@/lib/db/schema";
+import { aiSummaries, feedback, feedbackAnswers, feedbackTags, forms } from "@/lib/db/schema";
 import { aiModel, complete, sanitizeUntrusted } from "@/lib/ai";
 import { feedbackConditions, type ListParams } from "@/lib/feedback-query";
 import { answerToText } from "@/lib/forms/logic";
@@ -56,6 +56,7 @@ export async function summarizeOne(feedbackId: string, adminId: string) {
 
 export async function summarizeRange(p: ListParams & { focus: Focus }, adminId: string) {
   const where = feedbackConditions(p, false);
+  const [form] = p.form ? await db.select({ title: forms.title }).from(forms).where(eq(forms.id, p.form)).limit(1) : [];
   const rows = await db.select({ id: feedback.id }).from(feedback).where(where).orderBy(desc(feedback.createdAt)).limit(80);
   if (rows.length < MIN_FOR_RANGE_SUMMARY) return { insufficient: rows.length };
   const parts: string[] = [];
@@ -66,8 +67,8 @@ export async function summarizeRange(p: ListParams & { focus: Focus }, adminId: 
     if (size + rec.text.length > 14_000) break;
     parts.push(rec.text); size += rec.text.length;
   }
-  const content = await complete([{ role: "system", content: SYSTEM }, { role: "user", content: `${FOCI[p.focus]}\nThere are ${parts.length} records.\n<feedback>\n${parts.join("\n\n")}\n</feedback>` }], { maxTokens: 700, timeoutMs: 60_000 });
-  await save({ scope: "range", kind: null, focus: p.focus, dateFrom: p.from ?? null, dateTo: p.to ?? null, responseCount: parts.length, content, createdBy: adminId });
+  const content = await complete([{ role: "system", content: SYSTEM }, { role: "user", content: `${FOCI[p.focus]}\n${form ? `These records all come from one feedback form, titled "${sanitizeUntrusted(form.title, 120)}". Do not mix in other forms.\n` : "These records may come from several different feedback forms.\n"}There are ${parts.length} records.\n<feedback>\n${parts.join("\n\n")}\n</feedback>` }], { maxTokens: 700, timeoutMs: 60_000 });
+  await save({ scope: "range", kind: null, formId: form ? p.form : null, focus: p.focus, dateFrom: p.from ?? null, dateTo: p.to ?? null, responseCount: parts.length, content, createdBy: adminId });
   return { insufficient: 0 };
 }
 
