@@ -1,31 +1,52 @@
-import { Download } from "lucide-react";
+import Link from "next/link";
+import { ArrowRight } from "lucide-react";
 import { SiteShell, PageHeader } from "@/components/site/SiteShell";
 import { AnnouncementStrip } from "@/components/site/Announcements";
 import { ComingSoon } from "@/components/site/ComingSoon";
-import { FeedbackForm } from "@/components/feedback/FeedbackForm";
+import { LiveFormPage } from "@/components/feedback/LiveForm";
 import { getPublishedAnnouncements } from "@/lib/content";
-import { DEFAULT_TITLE, getLiveForm } from "@/lib/forms/server";
+import { listLiveForms } from "@/lib/forms/server";
 
 export const metadata = { title: "Share your feedback" };
 export const dynamic = "force-dynamic";
 
+/**
+ * One open form: show it straight away (so every old link and QR code keeps working).
+ * Several open forms: let the visitor choose. No open form: "coming soon".
+ */
 export default async function FeedbackPage() {
-  const [live, news] = await Promise.all([getLiveForm().catch(() => null), getPublishedAnnouncements(2).catch(() => [])]);
+  const open = await listLiveForms().catch(() => []);
+  if (open.length === 1) return <LiveFormPage slug={open[0].slug ?? open[0].id} />;
+
+  const news = await getPublishedAnnouncements(2).catch(() => []);
+  const groups = new Map<string, typeof open>();
+  for (const f of open) groups.set(f.audience ?? "Other feedback forms", [...(groups.get(f.audience ?? "Other feedback forms") ?? []), f]);
+
   return (
     <SiteShell>
-      <PageHeader illustration eyebrow="Feedback" title={live ? "Share your feedback" : "Feedback form coming soon"} intro={live ? "Tell us what is working and what could be better. Your answers go straight to The Stoplight Approach team." : "We are getting things ready. Please check back shortly."} />
+      <PageHeader illustration eyebrow="Feedback" title={open.length ? "Choose your feedback form" : "Feedback form coming soon"} intro={open.length ? "Pick the form that matches how you took part. Your answers go straight to The Stoplight Approach team." : "We are getting things ready. Please check back shortly."} />
       <section className="mx-auto max-w-3xl px-4 pb-28 pt-10 sm:px-6">
         <AnnouncementStrip items={news} />
-        {live ? (
-          <>
-            <div className="mb-6">
-              <h2 className="text-2xl">{live.ver.title || live.form.title || DEFAULT_TITLE}</h2>
-              {live.ver.intro && <p className="mt-2 whitespace-pre-line text-ink-soft">{live.ver.intro}</p>}
-              {live.source && <a href="/api/form-pdf" target="_blank" rel="noopener noreferrer" className="mt-3 inline-flex items-center gap-1.5 text-sm font-medium text-forest-700 underline underline-offset-2"><Download className="h-4 w-4" aria-hidden /> Download a printable PDF copy<span className="sr-only"> (opens in a new tab)</span></a>}
-            </div>
-            <FeedbackForm versionId={live.ver.id} questions={live.questions} />
-          </>
-        ) : <ComingSoon />}
+        {open.length === 0 ? <ComingSoon /> : (
+          <div className="space-y-8">
+            {[...groups].map(([group, items]) => (
+              <div key={group}>
+                <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-ink-mute">{group}</h2>
+                <ul className="grid gap-3 sm:grid-cols-2">
+                  {items.map((f) => (
+                    <li key={f.id}>
+                      <Link href={`/feedback/${f.slug ?? f.id}`} className="card group flex h-full flex-col gap-1 p-5 transition hover:shadow-md">
+                        <span className="text-lg font-semibold text-forest-900">{f.title}</span>
+                        {f.intro && <span className="line-clamp-2 text-sm text-ink-soft">{f.intro}</span>}
+                        <span className="mt-auto flex items-center gap-1.5 pt-3 text-sm font-semibold text-forest-700">Open this form <ArrowRight className="h-4 w-4 transition group-hover:translate-x-0.5" aria-hidden /></span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
     </SiteShell>
   );
