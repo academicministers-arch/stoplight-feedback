@@ -1,12 +1,13 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { eq, max } from "drizzle-orm";
+import { count, eq, max } from "drizzle-orm";
 import { db } from "@/lib/db/client";
-import { formQuestions, formSources, formVersions, forms, type QuestionType } from "@/lib/db/schema";
+import { feedback, formQuestions, formSources, formVersions, forms, type QuestionType } from "@/lib/db/schema";
 import { assertAdmin } from "@/lib/auth";
 import { validateDefinition } from "@/lib/forms/logic";
-import { FORM_KIND, getFormState } from "@/lib/forms/server";
+import { createForm, getFormById, uniqueSlug } from "@/lib/forms/server";
+import { isAudience, slugify } from "@/lib/forms/slug";
 import { importPdf, isPdf, MAX_PDF_BYTES, normalizePdf } from "@/lib/forms/pdf-import";
 import { QUESTION_TYPES, TOPICS, isRating, type QConfig, type QDef } from "@/lib/forms/types";
 import { rateLimit } from "@/lib/rate-limit";
@@ -58,8 +59,8 @@ function parse(fd: FormData): { title: string; intro: string; questions: QDef[];
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-async function writeDraft(tx: Tx, title: string, intro: string, questions: QDef[]) {
-  const [form] = await tx.select().from(forms).where(eq(forms.kind, FORM_KIND));
+async function writeDraft(tx: Tx, formId: string, title: string, intro: string, questions: QDef[]) {
+  const [form] = await tx.select().from(forms).where(eq(forms.id, formId));
   if (!form) throw new Error("Form not found.");
   let versionId = form.draftVersionId;
   if (versionId) {
@@ -75,38 +76,43 @@ async function writeDraft(tx: Tx, title: string, intro: string, questions: QDef[
   return { form, versionId };
 }
 
-async function publishDraft(tx: Tx, title: string, intro: string, questions: QDef[], by: string) {
-  const { form, versionId } = await writeDraft(tx, title, intro, questions);
+async function publishDraft(tx: Tx, formId: string, title: string, intro: string, questions: QDef[], by: string) {
+  const { form, versionId } = await writeDraft(tx, formId, title, intro, questions);
   if (form.publishedVersionId) await tx.update(formVersions).set({ status: "archived" }).where(eq(formVersions.id, form.publishedVersionId));
   await tx.update(formVersions).set({ status: "published", publishedAt: new Date(), publishedBy: by }).where(eq(formVersions.id, versionId));
   await tx.update(forms).set({ publishedVersionId: versionId, draftVersionId: null, paused: false, ...(title ? { title } : {}), updatedAt: new Date() }).where(eq(forms.id, form.id));
 }
 
-const refresh = () => { for (const p of ["/admin/forms", "/admin/forms/edit", "/feedback", "/"]) revalidatePath(p); };
+const refresh = () => { revalidatePath("/admin/forms", "layout"); revalidatePath("/admin"); revalidatePath("/feedback", "layout"); revalidatePath("/"); };
+const formIdOf = (fd: FormData) => String(fd.get("formId") ?? "").slice(0, 64);
 
 export async function saveDraft(_: ActionResult, fd: FormData): Promise<ActionResult> {
   try { await assertAdmin("admin"); } catch (e) { return { error: (e as Error).message }; }
-  await getFormState();
+  const formId = formIdOf(fd);
+  if (!(await getFormById(formId))) return { error: "This form no longer exists. Go back to the forms list." };
   const p = parse(fd);
   if (p.questions.length === 0 && p.error) return { error: p.error };
-  await db.transaction((tx) => writeDraft(tx, p.title, p.intro, p.questions));
+  await db.transaction((tx) => writeDraft(tx, formId, p.title, p.intro, p.questions));
   refresh();
   return { ok: "Draft saved. Visitors still see the published version until you publish." };
 }
 
 export async function publishForm(_: ActionResult, fd: FormData): Promise<ActionResult> {
   let me; try { me = await assertAdmin("admin"); } catch (e) { return { error: (e as Error).message }; }
-  await getFormState();
+  const formId = formIdOf(fd);
+  const form = await getFormById(formId);
+  if (!form) return { error: "This form no longer exists. Go back to the forms list." };
+  if (form.archived) return { error: "This form is archived. Restore it from the forms list before publishing changes." };
   const p = parse(fd);
   if (p.error) return { error: p.error };
-  await db.transaction((tx) => publishDraft(tx, p.title, p.intro, p.questions, me.name));
+  await db.transaction((tx) => publishDraft(tx, formId, p.title, p.intro, p.questions, me.name));
   refresh();
   return { ok: "Published. The form is now live on the website. Earlier responses keep their original questions." };
 }
 
-export async function discardDraft(): Promise<ActionResult> {
+export async function discardDraft(_: ActionResult, fd: FormData): Promise<ActionResult> {
   try { await assertAdmin("admin"); } catch (e) { return { error: (e as Error).message }; }
-  const [form] = await db.select().from(forms).where(eq(forms.kind, FORM_KIND));
+  const form = await getFormById(formIdOf(fd));
   if (form?.draftVersionId) {
     await db.delete(formVersions).where(eq(formVersions.id, form.draftVersionId));
     await db.update(forms).set({ draftVersionId: null }).where(eq(forms.id, form.id));
@@ -119,8 +125,9 @@ export async function discardDraft(): Promise<ActionResult> {
 export async function setFormOnline(_: ActionResult, fd: FormData): Promise<ActionResult> {
   try { await assertAdmin("admin"); } catch (e) { return { error: (e as Error).message }; }
   const online = fd.get("online") === "1";
-  const [form] = await db.select().from(forms).where(eq(forms.kind, FORM_KIND));
+  const form = await getFormById(formIdOf(fd));
   if (!form?.publishedVersionId) return { error: "There is no published form yet." };
+  if (form.archived) return { error: "This form is archived. Restore it first." };
   await db.update(forms).set({ paused: !online, updatedAt: new Date() }).where(eq(forms.id, form.id));
   refresh();
   return { ok: online ? "The form is back online." : "The form is offline. Visitors see “coming soon”." };
@@ -128,16 +135,16 @@ export async function setFormOnline(_: ActionResult, fd: FormData): Promise<Acti
 
 export async function setOfferDownload(_: ActionResult, fd: FormData): Promise<ActionResult> {
   try { await assertAdmin("admin"); } catch (e) { return { error: (e as Error).message }; }
-  const [form] = await db.select().from(forms).where(eq(forms.kind, FORM_KIND));
+  const form = await getFormById(formIdOf(fd));
   if (!form) return { error: "Form not found." };
   await db.update(formSources).set({ offerDownload: fd.get("offer") === "1" }).where(eq(formSources.formId, form.id));
   refresh();
   return { ok: fd.get("offer") === "1" ? "The printable PDF is now offered on the feedback page." : "The printable PDF is no longer shown to visitors." };
 }
 
-export async function removeSource(): Promise<ActionResult> {
+export async function removeSource(_: ActionResult, fd: FormData): Promise<ActionResult> {
   try { await assertAdmin("admin"); } catch (e) { return { error: (e as Error).message }; }
-  const [form] = await db.select().from(forms).where(eq(forms.kind, FORM_KIND));
+  const form = await getFormById(formIdOf(fd));
   if (form) await db.delete(formSources).where(eq(formSources.formId, form.id));
   refresh();
   return { ok: "The uploaded PDF was removed. The online form is not affected." };
@@ -181,7 +188,18 @@ async function uploadPdfInner(fd: FormData): Promise<ActionResult> {
     return systemProblem("SYS-PDF-READER", "The PDF reader failed on this file. It may be a rare PDF layout or a server fault.", e);
   }
 
-  const state = await getFormState();
+  // A form id means "replace this form's questions". No id means "make a brand new form from this PDF".
+  const givenId = formIdOf(fd);
+  let formId = givenId;
+  if (givenId) { if (!(await getFormById(givenId))) return fileProblem("FORM-GONE", "The form you were editing no longer exists. Go back to the forms list and try again."); }
+  else {
+    if (!result.questions.length) return fileProblem("FILE-NO-QUESTIONS", `The PDF opened correctly, but no questions could be recognised, so no new form was created. ${result.warnings.at(-1) ?? ""}`);
+    const audience = String(fd.get("audience") ?? "");
+    const base = String(fd.get("title") ?? "").trim() || result.title || file.name.replace(/\.pdf$/i, "");
+    try { formId = (await createForm({ title: base, audience: isAudience(audience) ? audience : null })).id; }
+    catch (e) { return systemProblem("SYS-DATABASE", "The PDF was read fine, but creating the new form failed.", e); }
+  }
+  const state = { form: { id: formId } };
   const fileName = file.name.replace(/[^\w.\- ]+/g, "_").slice(0, 120) || "form.pdf";
   const offer = fd.get("offer") === "on";
   const publishNow = fd.get("publishNow") === "on";
@@ -191,7 +209,7 @@ async function uploadPdfInner(fd: FormData): Promise<ActionResult> {
   await db.transaction(async (tx) => {
     await tx.insert(formSources).values({ id: uid(), formId: state.form.id, fileName, sizeBytes: file.size, data: Buffer.from(bytes).toString("base64"), questionCount: result.questions.length, offerDownload: offer, uploadedBy: me.name })
       .onConflictDoUpdate({ target: formSources.formId, set: { fileName, sizeBytes: file.size, data: Buffer.from(bytes).toString("base64"), questionCount: result.questions.length, offerDownload: offer, uploadedBy: me.name, createdAt: new Date() } });
-    if (result.questions.length) await writeDraft(tx, result.title, result.intro, result.questions);
+    if (result.questions.length) await writeDraft(tx, formId, result.title, result.intro, result.questions);
   });
   } catch (e) {
     return systemProblem("SYS-DATABASE", "The PDF was read fine, but saving it to the database failed (database connection or storage).", e);
@@ -200,9 +218,63 @@ async function uploadPdfInner(fd: FormData): Promise<ActionResult> {
 
   if (!result.questions.length) return fileProblem("FILE-NO-QUESTIONS", `The PDF opened correctly, but no questions could be recognised. ${result.warnings.at(-1) ?? ""} The upload itself worked and the PDF was kept for reference.`);
   if (publishNow && problems.length === 0) {
-    await db.transaction((tx) => publishDraft(tx, result.title, result.intro, result.questions, me.name));
+    await db.transaction((tx) => publishDraft(tx, formId, result.title, result.intro, result.questions, me.name));
     refresh();
-    redirect(`/admin/forms?published=${result.questions.length}`);
+    redirect(`/admin/forms/${formId}?published=${result.questions.length}`);
   }
-  redirect(`/admin/forms/edit?imported=${result.questions.length}&method=${result.method}${publishNow ? "&needsfix=1" : ""}`);
+  redirect(`/admin/forms/${formId}/edit?imported=${result.questions.length}&method=${result.method}${publishNow ? "&needsfix=1" : ""}`);
+}
+
+
+/* ------------------------------ many forms: create, rename, archive, delete ------------------------------ */
+
+const clipText = (fd: FormData, k: string, n: number) => String(fd.get(k) ?? "").trim().slice(0, n);
+
+/** Make a new, empty form and open it. */
+export async function createFormAction(_: ActionResult, fd: FormData): Promise<ActionResult> {
+  try { await assertAdmin("admin"); } catch (e) { return { error: (e as Error).message }; }
+  const title = clipText(fd, "title", 120);
+  if (title.length < 3) return { error: "Give the form a name of at least 3 letters, for example “Stoplight School, Term 1”." };
+  const audience = clipText(fd, "audience", 30);
+  const made = await createForm({ title, audience: isAudience(audience) ? audience : null, description: clipText(fd, "description", 300) });
+  refresh();
+  redirect(`/admin/forms/${made.id}?created=1`);
+}
+
+/** Rename a form, change who it is for, its private note and its web address. */
+export async function updateFormDetails(_: ActionResult, fd: FormData): Promise<ActionResult> {
+  try { await assertAdmin("admin"); } catch (e) { return { error: (e as Error).message }; }
+  const form = await getFormById(formIdOf(fd));
+  if (!form) return { error: "Form not found." };
+  const title = clipText(fd, "title", 120);
+  if (title.length < 3) return { error: "The name needs at least 3 letters." };
+  const audience = clipText(fd, "audience", 30);
+  const wanted = slugify(clipText(fd, "slug", 60) || title);
+  const slug = wanted === form.slug ? wanted : await uniqueSlug(wanted, form.id);
+  await db.update(forms).set({ title, slug, audience: isAudience(audience) ? audience : null, description: clipText(fd, "description", 300) || null, updatedAt: new Date() }).where(eq(forms.id, form.id));
+  refresh();
+  return { ok: slug !== wanted ? `Saved. The address “${wanted}” was taken, so this form uses /feedback/${slug}.` : `Saved. This form is at /feedback/${slug}.${form.slug && slug !== form.slug ? " Links that used the old address will stop working." : ""}` };
+}
+
+/** Archive a finished form (closed to new answers, hidden from the public, analytics kept) or restore it. */
+export async function setArchived(_: ActionResult, fd: FormData): Promise<ActionResult> {
+  try { await assertAdmin("admin"); } catch (e) { return { error: (e as Error).message }; }
+  const form = await getFormById(formIdOf(fd));
+  if (!form) return { error: "Form not found." };
+  const archive = fd.get("archive") === "1";
+  await db.update(forms).set({ archived: archive, updatedAt: new Date() }).where(eq(forms.id, form.id));
+  refresh();
+  return { ok: archive ? "Archived. It no longer takes answers and is hidden from the public. All responses and reports are kept." : "Restored. It is open again if it was published." };
+}
+
+/** Delete a form that has no responses. A form with responses can only be archived, so data is never lost by accident. */
+export async function deleteForm(_: ActionResult, fd: FormData): Promise<ActionResult> {
+  try { await assertAdmin("admin"); } catch (e) { return { error: (e as Error).message }; }
+  const form = await getFormById(formIdOf(fd));
+  if (!form) return { error: "Form not found." };
+  const [{ n }] = await db.select({ n: count() }).from(feedback).where(eq(feedback.formId, form.id));
+  if (n > 0) return { error: `This form has ${n} response${n === 1 ? "" : "s"}. Archive it instead so the responses and reports are kept.` };
+  await db.delete(forms).where(eq(forms.id, form.id));
+  refresh();
+  redirect("/admin/forms");
 }
