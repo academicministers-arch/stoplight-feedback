@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { BarChart3, CheckCircle2, ExternalLink, FileText, LayoutDashboard, LogOut, Maximize2, Megaphone, Menu, MessageSquare, MessagesSquare, Moon, Search, Settings, Sun, Users, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { StoplightMark } from "@/components/site/Logo";
+import { Logo } from "@/components/site/Logo";
 
 type Item = { href: string; label: string; icon: React.ElementType; exact?: boolean; badge?: boolean; ownerOnly?: boolean };
 const SECTIONS: { title: string; items: Item[] }[] = [
@@ -26,14 +26,12 @@ const SECTIONS: { title: string; items: Item[] }[] = [
 ];
 const THEME_KEY = "slt-admin-theme";
 
+/** Official Stoplight logo (same as the public pages) with an "Admin" label. The logo sits on a white tile so it stays readable in dark mode. */
 export function AdminBrand() {
   return (
     <span className="flex items-center gap-3">
-      <StoplightMark className="h-10 w-auto" />
-      <span className="leading-tight">
-        <span className="block text-base font-bold tracking-tight text-forest-900">Stoplight Approach</span>
-        <span className="block text-[10px] font-semibold uppercase tracking-[.22em] text-forest-700">Admin</span>
-      </span>
+      <span className="inline-flex items-center rounded-xl bg-white px-2.5 py-1.5 shadow-sm ring-1 ring-sand-200"><Logo className="h-9 w-auto" /></span>
+      <span className="rounded-full bg-forest-100 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[.22em] text-forest-700">Admin</span>
     </span>
   );
 }
