@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { asc, desc, eq } from "drizzle-orm";
 import { ArrowLeft, Download, Sparkles, Star } from "lucide-react";
 import { db } from "@/lib/db/client";
-import { adminNotes, aiSummaries, feedback, feedbackAnswers, feedbackTags, formVersions } from "@/lib/db/schema";
+import { adminNotes, aiSummaries, feedback, feedbackAnswers, feedbackTags, formVersions, forms } from "@/lib/db/schema";
 import { requireAdmin } from "@/lib/auth";
 import { answerToText } from "@/lib/forms/logic";
 import { isRating, type AnswerValue, type QConfig } from "@/lib/forms/types";
@@ -26,6 +26,7 @@ export default async function FeedbackDetail({ params }: { params: Promise<{ id:
     db.select().from(aiSummaries).where(eq(aiSummaries.feedbackId, id)).orderBy(desc(aiSummaries.createdAt)).limit(1),
     f.formVersionId ? db.select().from(formVersions).where(eq(formVersions.id, f.formVersionId)).limit(1) : Promise.resolve([]),
   ]);
+  const [formRow] = f.formId ? await db.select({ title: forms.title }).from(forms).where(eq(forms.id, f.formId)).limit(1) : [];
   const summary = summaries[0];
   const hidden = { id };
 
@@ -34,6 +35,7 @@ export default async function FeedbackDetail({ params }: { params: Promise<{ id:
       <Link href="/admin/feedback" className="inline-flex items-center gap-1.5 text-sm text-ink-soft hover:text-ink"><ArrowLeft className="h-4 w-4" /> All feedback responses</Link>
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-2xl">Feedback <span className="font-mono text-xl text-forest-700">{f.ref}</span></h1>
+        {f.formId && <Link href={`/admin?form=${f.formId}`} className="rounded-full bg-forest-50 px-2.5 py-1 text-xs font-semibold text-forest-800 ring-1 ring-forest-200 hover:bg-forest-100">{formRow?.title ?? "Form"}</Link>}
         {f.reviewStatus === "unreviewed" ? <span className="rounded-full bg-clay-50 px-2.5 py-1 text-xs font-medium text-clay-800">Unreviewed</span> : <span className="rounded-full bg-sand-100 px-2.5 py-1 text-xs font-medium">Reviewed{f.reviewedBy ? ` by ${f.reviewedBy}` : ""}</span>}
         {f.resolution === "open" && <span className="rounded-full bg-clay-50 px-2.5 py-1 text-xs font-medium text-clay-800">Follow-up open</span>}
         {f.resolution === "resolved" && <span className="rounded-full bg-forest-50 px-2.5 py-1 text-xs font-medium text-forest-800">Resolved</span>}
