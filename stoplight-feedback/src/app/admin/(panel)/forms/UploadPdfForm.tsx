@@ -3,6 +3,7 @@ import { useActionState, useState } from "react";
 import { FileUp } from "lucide-react";
 import { SubmitButton, type ActionResult } from "@/components/admin/ui";
 import { uploadPdf } from "./actions";
+import { AUDIENCES } from "@/lib/forms/slug";
 
 const MAX_MB = 5;
 const isRedirect = (e: unknown) => String((e as { digest?: unknown })?.digest ?? "").startsWith("NEXT_REDIRECT");
@@ -61,7 +62,8 @@ async function run(prev: ActionResult, fd: FormData): Promise<ActionResult> {
   }
 }
 
-export function UploadPdfForm({ hasDraft }: { hasDraft: boolean }) {
+/** Without a formId the PDF becomes a brand new form (name and audience are asked for). With a formId it replaces that form's draft. */
+export function UploadPdfForm({ hasDraft = false, formId }: { hasDraft?: boolean; formId?: string }) {
   const [state, action] = useActionState(run, undefined);
   const [clientError, setClientError] = useState<string | null>(null);
 
@@ -80,6 +82,12 @@ export function UploadPdfForm({ hasDraft }: { hasDraft: boolean }) {
       encType="multipart/form-data"
       onSubmit={(e) => { if (clientError) e.preventDefault(); }}
     >
+      {formId ? <input type="hidden" name="formId" value={formId} /> : (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div><label htmlFor="pdf-title" className="label">Name of the new form <span className="font-normal text-ink-mute">(optional)</span></label><input id="pdf-title" name="title" maxLength={120} placeholder="Taken from the PDF if left empty" className="field" /></div>
+          <div><label htmlFor="pdf-audience" className="label">Who is it for?</label><select id="pdf-audience" name="audience" className="field" defaultValue=""><option value="">Not set</option>{AUDIENCES.map((a) => <option key={a}>{a}</option>)}</select></div>
+        </div>
+      )}
       <div>
         <label htmlFor="pdf" className="label">PDF file <span className="font-normal text-ink-mute">(up to {MAX_MB} MB)</span></label>
         <input id="pdf" name="pdf" type="file" accept="application/pdf,.pdf" required onChange={(e) => check(e.target.files?.[0])} className="field file:mr-3 file:rounded-md file:border-0 file:bg-forest-600 file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-white" />
@@ -87,7 +95,7 @@ export function UploadPdfForm({ hasDraft }: { hasDraft: boolean }) {
       <label className="flex items-start gap-2 text-sm"><input type="checkbox" name="offer" className="mt-0.5 h-4 w-4 accent-forest-700" /><span>Also offer the original PDF as a printable download on the feedback page</span></label>
       <label className="flex items-start gap-2 text-sm"><input type="checkbox" name="publishNow" className="mt-0.5 h-4 w-4 accent-forest-700" /><span>Publish straight away <span className="text-ink-mute">(otherwise it is saved as a draft for you to check first, which we recommend)</span></span></label>
       {hasDraft && <p className="rounded-lg bg-clay-50 px-3 py-2 text-xs text-clay-900">You have an unpublished draft. Importing replaces it. The live form is not affected.</p>}
-      <SubmitButton className="btn-primary" pendingText="Reading the PDF…"><FileUp className="h-4 w-4" aria-hidden /> Import PDF</SubmitButton>
+      <SubmitButton className="btn-primary" pendingText="Reading the PDF…"><FileUp className="h-4 w-4" aria-hidden /> {formId ? "Import PDF" : "Create form from PDF"}</SubmitButton>
       {(clientError || state?.error) && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800" role="alert">{clientError ?? state?.error}</p>}
       {!clientError && state?.ok && <p className="rounded-lg bg-forest-50 px-3 py-2 text-sm text-forest-800" role="status">{state.ok}</p>}
     </form>
