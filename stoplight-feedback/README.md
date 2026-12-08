@@ -75,3 +75,14 @@ For local testing without Turso: `TURSO_DATABASE_URL=file:local.db` and `ALLOW_L
 Passwords are hashed (bcrypt), sessions are signed cookies re-checked against the database, all admin actions are role-checked,
 public submissions are rate-limited with a honeypot, answers are validated on the server with the same code as in the browser,
 CSV exports neutralise spreadsheet formulas, and a Content-Security-Policy is applied in production.
+
+
+## Many feedback forms at once
+
+The system runs any number of forms side by side (one per school, conference, camp, organisation or person).
+
+- **Admin → Feedback forms**: create a form (or create one from a PDF), set who it is for, edit its questions, take it offline, archive it when it is finished.
+- **Each form has its own link**: `/feedback/<slug>`, ready to share or turn into a QR code. `/feedback` shows the form directly when only one is open, and a chooser when several are.
+- **Admin → Overview** analyses one form at a time. Pick the form, then a period (this month, last month, this year, last year, a specific month, or any date range). Print the page to save it as a PDF report, or export the same view as CSV.
+- Responses, AI summaries and exports can all be filtered by form. Archived forms keep every response.
+- Existing data is untouched: the original form becomes `/feedback/feedback` and keeps all its responses (migration `0001_multi_forms`, applied automatically on start).
