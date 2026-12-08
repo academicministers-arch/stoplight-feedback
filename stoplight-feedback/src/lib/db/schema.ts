@@ -5,7 +5,7 @@ const ts = (name: string) => integer(name, { mode: "timestamp" });
 const now = sql`(unixepoch())`;
 
 export type Role = "owner" | "admin" | "viewer";
-/** There is a single feedback form. The column is kept so the form could be extended later without a rewrite. */
+/** Every form uses the kind "feedback". Many forms can exist side by side; they are told apart by id and slug, never by kind. */
 export type FeedbackKind = "feedback";
 export type QuestionType = "short_text" | "long_text" | "single_choice" | "multiple_choice" | "star_rating" | "numeric_rating" | "yes_no" | "date";
 export type Sentiment = "positive" | "neutral" | "negative";
@@ -38,7 +38,15 @@ export const forms = sqliteTable("forms", {
   paused: integer("paused", { mode: "boolean" }).notNull().default(false),
   createdAt: ts("created_at").notNull().default(now),
   updatedAt: ts("updated_at").notNull().default(now),
-}, (t) => [uniqueIndex("forms_kind_uq").on(t.kind)]);
+  /** Web address of this form: /feedback/<slug>. Unique. */
+  slug: text("slug"),
+  /** Who the form is for, e.g. School, Organisation, Conference, Individual. Used to group forms. */
+  audience: text("audience"),
+  /** Private note for the team (never shown to the public), e.g. "Camp 2026, ages 12 to 16". */
+  description: text("description"),
+  /** Finished forms are archived: closed to new answers and hidden from the public list, but all responses and analytics stay. */
+  archived: integer("archived", { mode: "boolean" }).notNull().default(false),
+}, (t) => [uniqueIndex("forms_slug_uq").on(t.slug)]);
 
 export const formVersions = sqliteTable("form_versions", {
   id: text("id").primaryKey(),
@@ -113,6 +121,7 @@ export const feedback = sqliteTable("feedback", {
   uniqueIndex("feedback_ref_uq").on(t.ref),
   index("feedback_created_idx").on(t.createdAt),
   index("feedback_kind_idx").on(t.kind, t.createdAt),
+  index("feedback_form_idx").on(t.formId, t.createdAt),
   index("feedback_review_idx").on(t.reviewStatus),
   index("feedback_resolution_idx").on(t.resolution),
 ]);
@@ -168,6 +177,8 @@ export const aiSummaries = sqliteTable("ai_summaries", {
   scope: text("scope").$type<"feedback" | "range">().notNull(),
   feedbackId: text("feedback_id").references(() => feedback.id, { onDelete: "cascade" }),
   kind: text("kind"),
+  /** The form this summary covers. Null = all forms. */
+  formId: text("form_id"),
   focus: text("focus"),
   dateFrom: text("date_from"),
   dateTo: text("date_to"),
