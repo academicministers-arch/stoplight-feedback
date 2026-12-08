@@ -3,7 +3,7 @@ import { and, eq, gte, lt, or, sql, type SQL } from "drizzle-orm";
 import { feedback } from "@/lib/db/schema";
 import { dayStart } from "@/lib/analytics";
 
-export type ListParams = { q?: string; rating?: string; from?: string; to?: string; topic?: string; status?: string };
+export type ListParams = { q?: string; rating?: string; from?: string; to?: string; topic?: string; status?: string; form?: string };
 export const PAGE_SIZE = 20;
 
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
@@ -11,6 +11,7 @@ const validDate = (s?: string) => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Numbe
 
 export function feedbackConditions(p: ListParams, canSeeContact: boolean): SQL | undefined {
   const c: (SQL | undefined)[] = [];
+  if (p.form && /^[\w-]{1,64}$/.test(p.form)) c.push(eq(feedback.formId, p.form));
   const q = p.q?.trim().slice(0, 100);
   if (q) {
     const pat = `%${escapeLike(q)}%`;
