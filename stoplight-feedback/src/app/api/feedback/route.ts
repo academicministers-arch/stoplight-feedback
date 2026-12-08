@@ -13,7 +13,10 @@ export const dynamic = "force-dynamic";
 const bad = (error: string, status = 400, fields?: Record<string, string>) => NextResponse.json({ error, fields }, { status });
 
 export async function POST(req: Request) {
-  const rl = rateLimit(`fb:${clientIp(req.headers)}`, 10, 60 * 60_000);
+  // Limit per internet address. A camp or school shares ONE public address on its wifi, so this must be higher than the
+  // number of people filling the form. Change it on Render with FEEDBACK_LIMIT_PER_HOUR (default 400).
+  const limit = Math.max(10, Number(process.env.FEEDBACK_LIMIT_PER_HOUR) || 400);
+  const rl = rateLimit(`fb:${clientIp(req.headers)}`, limit, 60 * 60_000);
   if (!rl.ok) return bad("You have sent several responses already. Please try again later.", 429);
   if (Number(req.headers.get("content-length") ?? 0) > 50_000) return bad("Request too large.", 413);
 
