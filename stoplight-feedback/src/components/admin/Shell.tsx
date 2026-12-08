@@ -15,7 +15,7 @@ const SECTIONS: { title: string; items: Item[] }[] = [
     { href: "/admin/summaries", label: "AI summaries", icon: BarChart3 },
   ] },
   { title: "Website", items: [
-    { href: "/admin/forms", label: "Feedback form", icon: FileText },
+    { href: "/admin/forms", label: "Feedback forms", icon: FileText },
     { href: "/admin/announcements", label: "Announcements", icon: Megaphone },
   ] },
   { title: "Manage", items: [
