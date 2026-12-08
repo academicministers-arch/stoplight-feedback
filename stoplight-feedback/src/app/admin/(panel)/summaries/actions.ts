@@ -14,7 +14,7 @@ export async function generateRangeSummary(_: ActionResult, fd: FormData): Promi
   const focus = (g("focus") ?? "general") as Focus;
   if (!(focus in FOCUS_LABELS)) return { error: "Choose what to focus on." };
   try {
-    const r = await summarizeRange({ from: g("from"), to: g("to"), focus }, me.id);
+    const r = await summarizeRange({ from: g("from"), to: g("to"), form: g("form"), focus }, me.id);
     if (r.insufficient) return { error: `Only ${r.insufficient} response${r.insufficient === 1 ? "" : "s"} match. At least ${MIN_FOR_RANGE_SUMMARY} are needed for a meaningful summary. Try a wider date range.` };
   } catch (e) { return { error: e instanceof AiUnavailable ? "The AI service is not responding right now. Please try again shortly." : "Could not create the summary." }; }
   revalidatePath("/admin/summaries");
