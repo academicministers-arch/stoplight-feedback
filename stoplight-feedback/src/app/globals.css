@@ -162,3 +162,14 @@ html.adm-dark .admin-ui .bg-forest-900 { background-color: #1d4d3a; }
 .admin-ui .eyebrow { letter-spacing: .14em; color: rgb(var(--forest-700)); }
 .admin-ui table thead { background-color: rgb(var(--sand-100)); }
 .admin-ui ::selection { background: rgb(var(--primary) / .25); }
+
+/* Reports: the dashboard prints cleanly (Print / save as PDF). */
+.print-only { display: none; }
+@media print {
+  .admin-ui aside, .admin-ui header, .admin-ui nav[aria-label="Breadcrumb"], .no-print { display: none !important; }
+  .print-only { display: block !important; }
+  .admin-ui { display: block !important; background: #fff !important; }
+  .admin-ui main { max-width: none !important; padding: 0 !important; }
+  .admin-ui .card { box-shadow: none !important; border: 1px solid #d9d9d9; break-inside: avoid; }
+  @page { margin: 14mm; }
+}
